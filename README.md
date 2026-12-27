@@ -1,6 +1,6 @@
 # Parakh — Autonomous Agricultural Rover for Soil Sensing & Crop-Disease Detection
 
-**Parakh** is a 6-wheel passive rocker-bogie agricultural rover built to bring low-cost, field-level soil diagnostics and crop-disease screening to smallholder farmers, developed in collaboration with **Punjab Agricultural University (PAU), Ludhiana** (trials underway with **100 farmers in Punjab**).
+**Parakh** is a 6-wheel passive rocker-bogie agricultural rover built to bring low-cost, field-level soil diagnostics and crop-disease screening to smallholder farmers, developed in collaboration with **Punjab Agricultural University (PAU), Ludhiana** (trials across **300 farms in Punjab**).
 
 > **Intellectual Property:** Provisional patent applications filed October 2026 in **India (No. 202611126329)** and the **United States (No. 64/186,836)** — *Agricultural Rover with Rocker-Bogie Suspension, Soil Probe and Crop-Disease Camera*.
 
@@ -24,14 +24,18 @@
 └───────────────────────────────────────────────────────────────────────────│┘
                                                                             ▼
                                                 ┌────────────────────────────┐
-                                                │   Python Base Station      │
-                                                │   (basestation/app.py)     │
-                                                │  • DINOv2 Leaf Classifier  │
-                                                │    (ONNX, ~0.25s on CPU)   │
-                                                │  • Telemetry & Soil CSV Log│
-                                                │  • Labelling & Export Tool │
+                                                │   Farmer's Smartphone      │
+                                                │   (On-Phone DINOv2 Model)  │
+                                                │  • Runs directly on phone  │
+                                                │    (no laptop needed in    │
+                                                │     rural India)           │
+                                                │  • Offloads full-res vision│
+                                                │    the ESP32 can't run     │
+                                                │  • Soil + diagnosis record │
                                                 └────────────────────────────┘
 ```
+
+Because rural farmers in India typically only have smartphones—not laptops—and the rover's ESP32 microcontroller cannot run full-resolution vision models on-chip, Parakh sends full-resolution crop photographs over local Wi-Fi straight to a **DINOv2 leaf-disease classifier running directly on the farmer's phone**. The `basestation/` directory also includes the Python/ONNX reference inference server, telemetry logger, and dataset-labelling/export tools used to collect and label field photos for fine-tuning during the Punjab trials.
 
 ---
 
@@ -55,25 +59,17 @@
 
 | Path | Contents |
 |---|---|
-| `firmware/parakh_rover/` | ESP32 DevKit V1 firmware — Wi-Fi AP/STA, WebSocket drive & joystick UI (`web_ui.h`), soft-start motor control (`drive.h`), dual-servo probe calibration & interlocks (`probe.h`), IMU/soil/gas/battery telemetry (`sensors.h`), OTA updates |
+| `firmware/parakh_rover/` | ESP32 DevKit V1 firmware — Wi-Fi AP/STA, phone-friendly WebSocket drive & joystick UI (`web_ui.h`), soft-start motor control (`drive.h`), dual-servo probe calibration & interlocks (`probe.h`), IMU/soil/gas/battery telemetry (`sensors.h`), OTA updates |
 | `firmware/parakh_cam/` | Mast camera firmware supporting ESP32-CAM (AI-Thinker) and ESP32-S3 camera boards, with automatic GC2145 software-JPEG fallback and multi-viewer streaming |
 | `firmware/prebuilt/` | Ready-to-flash `.bin` firmware images |
 | `cad/` | Parametric Python CAD generator (`build_parts.py`), fit checker (`check_fit.py`), print-ready `.stl` files, editable `.step` assemblies, and renders |
-| `basestation/` | Flask + ONNX crop-disease classification server (`app.py`, `classifier.py`), web dashboard (`dashboard.html`), dataset labelling/export pipeline (`export_dataset.py`), and optional cloud second-opinion hook |
+| `basestation/` | Reference DINOv2 ONNX crop-disease classifier (`classifier.py`), Flask inference/telemetry dashboard (`app.py`, `dashboard.html`), and field dataset labelling/export pipeline (`export_dataset.py`) used for training & PAU trial data curation |
 | `Parakh-Rover-Build-Guide.pdf` | 38-page staged assembly, rewiring, calibration, and test manual |
 | `Rover photos/` | Build, internal wiring, and field-test photography |
 
 ---
 
-## Running the Base Station & Flashing Firmware
-
-### Python Base Station (Disease Classifier + Telemetry Dashboard)
-```bash
-cd basestation
-python3 -m pip install -r requirements.txt
-python3 app.py
-# Dashboard opens at http://localhost:8000
-```
+## Flashing Firmware & Running the Reference Classifier / Labelling Tool
 
 ### Flashing Prebuilt Firmware (ESP32 DevKit V1)
 ```bash
@@ -81,7 +77,15 @@ python3 -m pip install esptool
 python3 -m esptool --chip esp32 --port /dev/cu.usbserial-XXXX --baud 460800 \
   write-flash 0x0 firmware/prebuilt/rover-esp32-devkit-v1.bin
 ```
-Connect to Wi-Fi hotspot `Parakh-Rover` (default password `parakh123`) and open `http://192.168.4.1` on a phone or laptop.
+Connect your phone to Wi-Fi hotspot `Parakh-Rover` (default password `parakh123`) and open `http://192.168.4.1`.
+
+### Reference Classifier & Field Dataset Labelling Dashboard
+```bash
+cd basestation
+python3 -m pip install -r requirements.txt
+python3 app.py
+# Dashboard opens at http://localhost:8000
+```
 
 ### Regenerating Parametric CAD
 See [`cad/README.md`](cad/README.md) for print orientations (support-free PETG/ASA) and assembly steps.
