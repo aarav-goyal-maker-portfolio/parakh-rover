@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Parakh Base Station</title>
+<style>
+:root{--bg:#f2f5f1;--card:#fff;--ink:#13201a;--mut:#5a6a61;--line:#dbe3dc;--acc:#1d7a4c;--accink:#fff;--bad:#c62828;--warn:#a85f00;--chip:#e8eee9}
+@media (prefers-color-scheme:dark){:root{--bg:#0e1411;--card:#17201b;--ink:#e6efe8;--mut:#93a59a;--line:#26332b;--acc:#46c08a;--accink:#062113;--bad:#ff6b6b;--warn:#ffb545;--chip:#1f2a24}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+header{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 16px;background:var(--card);border-bottom:1px solid var(--line)}
+header b{font-size:17px;margin-right:auto}
+.chip{background:var(--chip);border-radius:999px;padding:3px 10px;font-size:13px}.chip.ok{background:var(--acc);color:var(--accink)}.chip.bad{background:var(--bad);color:#fff}
+main{max-width:1150px;margin:0 auto;padding:14px 16px 40px;display:grid;gap:14px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;min-width:0}
+h2{font-size:16px;margin:0 0 10px}
+button,.btn,select,input[type=text]{font:inherit;border:1px solid var(--line);background:var(--chip);color:var(--ink);border-radius:9px;padding:8px 12px}
+button{font-weight:600;cursor:pointer}.primary{background:var(--acc);color:var(--accink);border-color:var(--acc)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.mut{color:var(--mut);font-size:13px}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:12px}
+.item{border:1px solid var(--line);border-radius:12px;overflow:hidden;display:flex;flex-direction:column}
+.item img{width:100%;aspect-ratio:4/3;object-fit:cover;background:#000;display:block}
+.item .body{padding:10px;display:grid;gap:6px}.sum{font-weight:700}
+.tag{display:inline-block;font-size:12px;font-weight:700;border-radius:6px;padding:1px 7px;margin-right:6px}
+.tag.h{background:var(--acc);color:var(--accink)}.tag.d{background:var(--bad);color:#fff}.tag.u{background:var(--chip)}
+table{width:100%;border-collapse:collapse;font-size:13px}th,td{text-align:left;padding:6px 4px;border-bottom:1px solid var(--line)}th{color:var(--mut)}
+.err{color:var(--bad);font-weight:600}
+a{color:var(--acc)}
+</style></head><body>
+<header><b>Parakh base station</b>
+  <span id="rover" class="chip">rover: checking…</span><span id="model" class="chip">model: …</span><span id="so" class="chip">second opinion: …</span>
+  <a id="roverlink" class="btn" target="_blank" rel="noopener">Open rover controls</a>
+</header>
+<main>
+  <section class="card">
+    <h2>Diagnose a crop</h2>
+    <div class="row">
+      <button id="go" class="primary">Capture from rover camera</button>
+      <label class="btn">Upload a photo instead <input id="file" type="file" accept="image/*" hidden></label>
+      <span id="status" class="mut"></span>
+    </div>
+    <p class="mut">Each photo is saved in <code>basestation/data/captures/</code>. Set the real label under each photo: those labelled photos become the training set that makes the model work on <em>your</em> crops (see README).</p>
+  </section>
+
+  <section class="card">
+    <h2>Recent photos</h2>
+    <div id="grid" class="grid"></div>
+  </section>
+
+  <section class="card">
+    <h2>Soil samples</h2>
+    <table><thead><tr><th>Time</th><th>#</th><th>Moisture</th><th>Raw</th><th>Air °C</th><th>Air ppm</th></tr></thead><tbody id="soil"></tbody></table>
+    <p class="mut">Downloads: <a href="/data/soil_samples.csv">soil_samples.csv</a> · <a href="/data/telemetry.csv">telemetry.csv</a> · <a href="/data/diagnoses.csv">diagnoses.csv</a> · <a href="/data/labels.csv">labels.csv</a></p>
+  </section>
+</main>
+<datalist id="classes"></datalist>
+<script>
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const pct=v=>v==null||v===''?'—':`${Math.round(+v)}%`;
+
+async function run(body){
+  $('go').disabled=true;$('status').textContent='Capturing and analysing…';
+  try{const r=await fetch('/api/diagnose',{method:'POST',body});const d=await r.json();
+    if(!r.ok)throw new Error(d.error||r.status);$('status').textContent=`${d.summary} (${d.ms} ms)`;load()}
+  catch(e){$('status').innerHTML=`<span class="err">${esc(e.message)}</span>`}
+  finally{$('go').disabled=false}}
+$('go').onclick=()=>run(null);
+$('file').onchange=e=>{const f=e.target.files[0];if(!f)return;const fd=new FormData();fd.append('image',f);run(fd);e.target.value=''};
+
+function card(d){
+  const tag=d.healthy===true?'<span class="tag h">healthy</span>':d.healthy===false?'<span class="tag d">check</span>':'<span class="tag u">unsure</span>';
+  const so=d.second_opinion?`<div class="mut"><b>Second opinion:</b> ${esc(d.second_opinion.summary)}</div>`:'';
+  const top=(d.top||[]).map(t=>`${esc(t.label)} ${Math.round(t.score*100)}%`).join(' · ');
+  const env=d.rover?`soil ${pct(d.rover.soil_pct)} · ${d.rover.temp_c??'—'} °C`:'';
+  return `<div class="item"><a href="${esc(d.image)}" target="_blank"><img loading="lazy" src="${esc(d.image)}" alt=""></a><div class="body">
+    <div class="sum">${tag}${esc(d.summary)}</div><div class="mut">${esc(d.note)}</div><div class="mut">${top}</div>${so}
+    <div class="mut">${esc(d.time)} · ${env}</div>
+    <div class="row"><input type="text" list="classes" placeholder="What is it really?" value="${esc(d.label||'')}" data-id="${esc(d.id)}">
+    <button data-save="${esc(d.id)}">Save label</button></div></div></div>`}
+
+async function load(){
+  const h=await (await fetch('/api/history')).json();
+  $('grid').innerHTML=h.length?h.map(card).join(''):'<p class="mut">No photos yet.</p>';
+  document.querySelectorAll('[data-save]').forEach(b=>b.onclick=async()=>{
+    const id=b.dataset.save,label=document.querySelector(`input[data-id="${CSS.escape(id)}"]`).value;
+    await fetch('/api/label',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id,label})});
+    b.textContent='Saved ✓';setTimeout(()=>b.textContent='Save label',1500)});
+  const s=await (await fetch('/api/soil')).json();
+  $('soil').innerHTML=s.length?s.map(r=>`<tr><td>${esc(r.time)}</td><td>${esc(r.sample)}</td><td>${pct(r.moisture_pct)}</td><td>${esc(r.raw)}</td><td>${esc(r.air_temp_c)}</td><td>${esc(r.air_ppm)}</td></tr>`).join(''):'<tr><td colspan="6" class="mut">No samples logged yet.</td></tr>'}
+
+async function status(){
+  try{const r=await (await fetch('/api/rover')).json();$('roverlink').href=r.url;
+    const st=r.status;const c=$('rover');
+    if(r.ok){const b=st.bat&&st.bat.v!=null?` · ${st.bat.v.toFixed(1)} V`:'';const cam=st.cam&&st.cam.ip&&st.cam.age<60?' · camera on':' · no camera';
+      c.textContent=`rover connected${b}${cam}`;c.className='chip ok'}
+    else{c.textContent='rover offline';c.className='chip bad'}}catch(e){}}
+(async()=>{const h=await (await fetch('/api/health')).json();$('model').textContent='model: '+h.model;$('so').textContent='second opinion: '+(h.second_opinion?'on':'off');
+  const cl=await (await fetch('/api/classes')).json();$('classes').innerHTML=cl.concat(['not a plant','other crop — healthy','other crop — diseased']).map(c=>`<option value="${esc(c)}">`).join('')})();
+load();status();setInterval(status,3000);setInterval(load,15000);
+</script></body></html>
